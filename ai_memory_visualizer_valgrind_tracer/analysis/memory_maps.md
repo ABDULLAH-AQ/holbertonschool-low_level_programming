@@ -182,25 +182,53 @@ Valgrind also lists 4,096 bytes "still reachable". That is stdio's output buffer
 
 ## 5. AI correction log
 
-> **To be completed by the student with a real AI output.** This section must document an actual mistake from the AI-generated memory map you reviewed. Fill in the three fields below with what that AI really said. I did not invent an AI mistake for you.
+I gave an AI tool only the source of `aliasing_example.c` and asked for a step-by-step memory map. Its overall story (allocation, alias, free, use-after-free) was right, but three parts were misleading or incomplete when checked against the real runs and Valgrind.
 
-**Program:** _(for example, `aliasing_example.c`)_
+### Correction 1: "But `b` still points there!" (misleading)
 
-**What the AI said:** _(paste or quote the exact claim)_
+**What the AI said (step 9):** "`free(a)` deallocates the memory `a` points to (0x1000). But `b` still points there!"
 
-**Why it is wrong, with evidence:** _(use the verified facts above)_
+**Why it is misleading:** the wording suggests that `free(a)` changed `a` and that only `b` was left behind. In fact `free` does not modify the variable `a` at all. After line 38, `a` and `b` **both** still hold the same address, and **both** are dangling. The AI also stopped showing the stack after the free, so its map never shows the dangling `a`. The program only avoids misusing `a` because it never touches `a` again, not because `a` is safe.
 
-**Corrected statement:** _(what the map should say instead)_
+**Evidence:** `free` takes its argument by value, so it cannot change the caller's variable. The output at line 40 prints the same address for `b` that was printed for `a` at line 36.
 
-### Verified facts you can use as correction material
+**Corrected map after line 38:**
 
-Check the AI's map against each of these. Any mismatch is a correction you can document:
+```
+STACK (main)                     HEAP
+a = H  (dangling) --+            H: 20-byte block, FREED
+b = H  (dangling) --+--------->     (contents undefined)
+n = 5
+```
 
-1. **`aliasing_example.c`, line 42.** If the AI said `b[2]` still prints 22 after `free`, that is not guaranteed. In my native run it printed 1847819548, and only under Valgrind did it print 22. Freed memory has no defined contents. (Section 3.)
-2. **`heap_example.c`.** If the AI said `person_free_partial(alice)` also frees `alice->name`, or that the leak is `bob`, that is wrong. The 6-byte `"Alice"` buffer is the only leak, and it becomes unreachable because `P_alice->name` was its only pointer. (Section 2.)
-3. **`stack_example.c`.** If the AI said the `"enter"` and `"exit"` calls of `dump_frame` share one frame, or that `&local_int` is the same *object*, that is wrong. They are two separate frames that reuse the same stack position. (Section 1.)
-4. **`crash_example.c`.** If the AI said `malloc` returned NULL, that is wrong. `malloc` is never called, because the early return fires first. (Section 4.)
-5. **`stack_example.c`.** If the AI placed `"enter"` or `"exit"` on the stack or heap, that is wrong. They are string literals in read-only data. (Section 1.)
+### Correction 2: heap shown as `<deallocated>` with no contents (incomplete)
+
+**What the AI said (step 9):** `0x1000: <deallocated>`, then "Accessing `b[2]` and `b[3]` after the free is undefined behavior".
+
+**Why it is incomplete:** the map does not say what the program actually does. Freed memory is not erased or made inaccessible. It is returned to the allocator, which may reuse its first bytes for bookkeeping. The program does not crash, and it reads whatever bytes are there.
+
+**Evidence:** in a native run, line 42 printed `reading b[2]=1847819548`, not 22, because glibc's allocator had overwritten that part of the freed block. Under Valgrind the same line printed 22, because Valgrind keeps freed blocks untouched. Line 44's write "succeeded" and line 45 printed 1234. Exit status was 0 in both runs.
+
+**Corrected statement:** after `free`, the block's contents are undefined. Reading `b[2]` may return the old value, allocator metadata or anything else, and it can differ between a native run and a Valgrind run. The bug is silent: there is no crash.
+
+### Correction 3: reads and the write lumped together as "accessing" (incomplete)
+
+**What the AI said (step 10):** "Accessing `b[2]` and `b[3]` after the free is undefined behavior."
+
+**Why it is incomplete:** there are three separate invalid accesses, and one of them is a write, which is more dangerous than a read. A write into a freed block can corrupt the allocator's data or another object that later reuses that memory.
+
+**Evidence (Valgrind):** 3 errors from 3 contexts:
+- line 42: `Invalid read of size 4`, 8 bytes inside a freed block of size 20
+- line 44: `Invalid write of size 4`, 12 bytes inside that block
+- line 45: `Invalid read of size 4`, 12 bytes inside that block
+
+All three point to the block freed at line 38 and allocated in `make_numbers` at line 12.
+
+**Corrected statement:** line 42 is an invalid read of `H+8`, line 44 is an invalid write of `H+12`, and line 45 is an invalid read of `H+12`. All three are use-after-free through the alias `b`.
+
+### Minor note
+
+The AI drew `main`'s locals in a fixed order (`n`, `b`, `a`). The order of locals within a frame is chosen by the compiler, so this is an illustration, not a fact about the layout.
 
 ---
 
