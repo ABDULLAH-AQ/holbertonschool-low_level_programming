@@ -1,24 +1,26 @@
-#ifndef LISTS_H
-#define LISTS_H
-
-#include <stddef.h>
+#include "lists.h"
+#include <stdio.h>
 
 /**
- * struct list_s - singly linked list
- * @str: string - (malloc'ed string)
- * @len: length of the string
- * @next: points to the next node
+ * print_list - prints all the elements of a list_t list
+ * @h: pointer to the head of the list
  *
- * Description: singly linked list node structure
+ * Return: the number of nodes in the list
  */
-typedef struct list_s
+size_t print_list(const list_t *h)
 {
-	char *str;
-	unsigned int len;
-	struct list_s *next;
-} list_t;
+	size_t count = 0;
 
-size_t print_list(const list_t *h);
-size_t list_len(const list_t *h);
+	while (h != NULL)
+	{
+		if (h->str == NULL)
+			printf("[0] (nil)\n");
+		else
+			printf("[%u] %s\n", h->len, h->str);
 
-#endif /* LISTS_H */
+		h = h->next;
+		count++;
+	}
+
+	return (count);
+}
