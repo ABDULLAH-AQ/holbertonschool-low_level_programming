@@ -1,0 +1,8 @@
+# Recursion
+
+Exercises on recursive functions in C.
+
+| File | Description |
+|------|-------------|
+| `main.h` | Header with all prototypes |
+| `0-puts_recursion.c` | Prints a string, followed by a new line |
